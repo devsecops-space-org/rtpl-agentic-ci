@@ -1,0 +1,77 @@
+name: "Mision Agentica"
+description: "Issue estructurado para asignacion a Copilot coding agent"
+title: "[AGENT] "
+labels: ["agentic-mission"]
+body:
+  - type: textarea
+    id: mission
+    attributes:
+      label: "Mision"
+      description: "Que debe lograr esta tarea. Se especifico."
+      placeholder: "Implementar un endpoint POST /api/v1/transfers que..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: "Alcance (In Scope)"
+      description: "Que esta incluido."
+      placeholder: |
+        - Endpoint POST /api/v1/transfers
+        - Validacion de saldo suficiente
+        - ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: "Fuera de Alcance"
+      description: "Que NO debe hacer el agente."
+      placeholder: |
+        - NO autenticacion
+        - NO base de datos
+        - ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: constraints
+    attributes:
+      label: "Restricciones Tecnicas"
+      placeholder: |
+        - Python 3.11+
+        - FastAPI + Pydantic v2
+        - pytest-bdd (NO behave)
+    validations:
+      required: true
+
+  - type: textarea
+    id: agent_instructions
+    attributes:
+      label: "Instrucciones al Agente"
+      value: |
+        ### Fase 1: Propuesta de Escenarios (este Issue)
+        1. Lee esta Issue completa.
+        2. Crea una branch desde main.
+        3. Genera SOLO archivos .feature en tests/features/.
+        4. Cubre: happy path, validaciones, edge cases, seguridad.
+        5. NO escribas codigo de implementacion.
+        6. Abre un PR con titulo "[ATDD] Escenarios para: <mision>".
+
+        > La implementación se realizará en un Issue separado tras la aprobación humana de los escenarios.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: curation
+    attributes:
+      label: "Checklist de Curaduria (post-propuesta del agente)"
+      options:
+        - label: "Escenarios cubren el happy path"
+        - label: "Escenarios cubren edge cases / validaciones"
+        - label: "Al menos 1 escenario de seguridad"
+        - label: "Ningun escenario excede el alcance (scope creep)"
+        - label: "Nivel de abstraccion correcto (comportamiento, no implementacion)"
+        - label: "Steps reutilizables y parametrizados"

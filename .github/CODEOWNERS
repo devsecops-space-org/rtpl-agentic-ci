@@ -1,0 +1,12 @@
+# Escenarios Gherkin - requieren aprobacion del Tech Lead o Security Reviewer
+tests/features/            @tu-org/tech-leads @tu-org/security
+
+# Step definitions y tests
+tests/step_defs/           @tu-org/tech-leads
+
+# Codigo de aplicacion
+src/                       @tu-org/tech-leads
+
+# Workflows y configuracion - solo Owner
+.github/workflows/         @tu-usuario
+.github/CODEOWNERS         @tu-usuario
