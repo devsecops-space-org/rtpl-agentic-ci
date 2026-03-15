@@ -1,0 +1,129 @@
+name: "Agentic - Draft → Ready for Review"
+
+# Marca un PR draft como "ready for review" cuando la revisión se completa.
+#
+# Condiciones:
+#   - [IMPL]/[TEST] PRs: review de Copilot SIN sugerencias de código → ready.
+#   - [ATDD] PRs: review con estado "approved" → ready.
+#
+# Solo actúa sobre PRs que son draft. Si el PR ya no es draft, se omite.
+#
+# Método:
+#   gh pr ready (GitHub CLI) — llama internamente a la mutación GraphQL
+#   markPullRequestReadyForReview.
+#
+# Documentación oficial:
+#   - gh pr ready: https://cli.github.com/manual/gh_pr_ready
+#   - GraphQL markPullRequestReadyForReview:
+#     https://docs.github.com/en/graphql/reference/mutations#markpullrequestreadyforreview
+#   - REST API Update PR (NO soporta cambiar draft):
+#     https://docs.github.com/en/rest/pulls/pulls#update-a-pull-request
+#
+# Requiere:
+#   - Secret AGENT_PAT con scope pull-requests write (para ejecutar gh pr ready).
+
+on:
+  pull_request_review:
+    types: [submitted]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  mark-ready:
+    name: "Marcar PR como Ready for Review"
+    # Evaluado ANTES de provisionar runner → 0 minutos si es false.
+    # Filtra: solo PRs draft con título [ATDD], [IMPL] o [TEST].
+    if: >
+      github.event.pull_request.draft == true &&
+      (
+        startsWith(github.event.pull_request.title, '[ATDD]') ||
+        startsWith(github.event.pull_request.title, '[IMPL]') ||
+        startsWith(github.event.pull_request.title, '[TEST]')
+      )
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Evaluar si el PR cumple condiciones para ready
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          REVIEW_STATE: ${{ github.event.review.state }}
+          REVIEWER: ${{ github.event.review.user.login }}
+          REVIEW_ID: ${{ github.event.review.id }}
+        run: |
+          SHOULD_READY="false"
+          REASON=""
+
+          # ── [ATDD] PRs: ready cuando la review es "approved" ──
+          if echo "$PR_TITLE" | grep -q '^\[ATDD\]'; then
+            if [ "$REVIEW_STATE" = "approved" ]; then
+              SHOULD_READY="true"
+              REASON="Review aprobada en PR [ATDD]"
+            fi
+          fi
+
+          # ── [IMPL] / [TEST] PRs revisados por Copilot: ready si no hay sugerencias ──
+          if echo "$PR_TITLE" | grep -qE '^\[(IMPL|TEST)\]'; then
+            if echo "$REVIEWER" | grep -qi 'copilot'; then
+              SUGGESTION_MARKER='```suggestion'
+
+              HAS_SUGGESTIONS=$(gh api \
+                "/repos/${{ github.repository }}/pulls/${PR_NUMBER}/comments" \
+                --paginate \
+                | jq --slurp --argjson review_id "${REVIEW_ID}" \
+                     --arg marker "${SUGGESTION_MARKER}" \
+                     'add // [] | [.[] | select(.pull_request_review_id == $review_id) | .body]
+                      | map(select(contains($marker)))
+                      | length > 0')
+
+              if [ "$HAS_SUGGESTIONS" = "false" ]; then
+                SHOULD_READY="true"
+                REASON="Review de Copilot sin sugerencias de código en PR [IMPL]/[TEST]"
+              else
+                echo "Review de Copilot contiene sugerencias — self-correction loop se encargará."
+              fi
+            fi
+          fi
+
+          echo "should_ready=${SHOULD_READY}" >> "$GITHUB_OUTPUT"
+          echo "reason=${REASON}" >> "$GITHUB_OUTPUT"
+
+          if [ "$SHOULD_READY" = "true" ]; then
+            echo "PR #${PR_NUMBER} será marcado como ready for review: ${REASON}"
+          else
+            echo "PR #${PR_NUMBER} no cumple condiciones para ready for review."
+          fi
+
+      - name: Ejecutar gh pr ready
+        if: steps.check.outputs.should_ready == 'true'
+        env:
+          # AGENT_PAT (human PAT) para garantizar permisos de escritura sobre draft status.
+          # GITHUB_TOKEN puede tener limitaciones con la mutación GraphQL
+          # markPullRequestReadyForReview en ciertos contextos.
+          GH_TOKEN: ${{ secrets.AGENT_PAT }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          gh pr ready "${PR_NUMBER}" \
+            --repo "${{ github.repository }}"
+
+          echo "PR #${PR_NUMBER} marcado como ready for review."
+
+      - name: Notificar en el PR
+        if: steps.check.outputs.should_ready == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REASON: ${{ steps.check.outputs.reason }}
+        run: |
+          gh pr comment "${PR_NUMBER}" \
+            --repo "${{ github.repository }}" \
+            --body "✅ **PR marcado automáticamente como Ready for Review.**
+
+          **Motivo:** ${REASON}
+
+          > Convertido de draft → ready for review porque la revisión se completó satisfactoriamente.
+          > Pendiente: revisión humana final y merge."
